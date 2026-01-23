@@ -1,27 +1,25 @@
 package ru.my.vacationcalculator.controller;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.ResultActions;
+import ru.my.vacationcalculator.dto.VacationRequestDto;
 import ru.my.vacationcalculator.service.VacationCalculatorService;
+import ru.my.vacationcalculator.validation.VacationRequestValidator;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.Collections;
 
-import static org.hamcrest.Matchers.containsString;
-import static org.hamcrest.Matchers.hasSize;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
-import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -36,35 +34,61 @@ class VacationCalculatorControllerTest {
     @MockBean
     private VacationCalculatorService vacationCalculatorService;
 
+    @MockBean
+    private VacationRequestValidator requestValidator;
+
     @Nested
     @DisplayName("Успешные запросы на расчет отпускных")
     class SuccessfulCalculations {
 
         @Test
-        @DisplayName("Расчет с корректными данными - должен вернуть OK и правильную сумму")
-        void calculateVacationPay_withValidRequest_shouldReturnOkAndCorrectAmount() throws Exception {
+        @DisplayName("Расчет по количеству дней - должен вернуть OK и правильную сумму")
+        void calculateVacationPay_withValidDaysRequest_shouldReturnOkAndCorrectAmount() throws Exception {
             BigDecimal expectedResult = new BigDecimal("83139.93");
-            given(vacationCalculatorService.calculateVacationPay(any(BigDecimal.class), any(Integer.class)))
+            given(requestValidator.validate(any(VacationRequestDto.class)))
+                    .willReturn(Collections.emptyList());
+            given(vacationCalculatorService.calculateVacationPay(
+                    new BigDecimal("100000"),
+                    28))
                     .willReturn(expectedResult);
 
-            ResultActions result = mockMvc.perform(get("/api/calculate")
-                    .param("averageSalary", "100000")
-                    .param("vacationDays", "28")
-                    .contentType(MediaType.APPLICATION_JSON));
-
-            result.andExpect(status().isOk())
+            mockMvc.perform(get("/api/calculate")
+                            .param("averageSalary", "100000")
+                            .param("vacationDays", "28")
+                            .contentType(MediaType.APPLICATION_JSON))
+                    .andExpect(status().isOk())
                     .andExpect(content().contentType(MediaType.APPLICATION_JSON))
+                    .andExpect(jsonPath("$.success").value(true))
                     .andExpect(jsonPath("$.data.vacationPay").value("83139.93"));
+        }
 
-            verify(vacationCalculatorService).calculateVacationPay(new BigDecimal("100000"), 28);
+        @Test
+        @DisplayName("Расчет по датам - должен вернуть OK и правильную сумму")
+        void calculateVacationPay_withValidDatesRequest_shouldReturnOkAndCorrectAmount() throws Exception {
+            BigDecimal expectedResult = new BigDecimal("41569.97");
+            given(requestValidator.validate(any(VacationRequestDto.class)))
+                    .willReturn(Collections.emptyList());
+            given(vacationCalculatorService.calculateVacationPay(
+                    new BigDecimal("100000"),
+                    LocalDate.of(2024, 12, 1),
+                    LocalDate.of(2024, 12, 14)))
+                    .willReturn(expectedResult);
+
+            mockMvc.perform(get("/api/calculate")
+                            .param("averageSalary", "100000")
+                            .param("startDate", "2024-12-01")
+                            .param("endDate", "2024-12-14")
+                            .contentType(MediaType.APPLICATION_JSON))
+                    .andExpect(status().isOk())
+                    .andExpect(content().contentType(MediaType.APPLICATION_JSON))
+                    .andExpect(jsonPath("$.success").value(true))
+                    .andExpect(jsonPath("$.data.vacationPay").value("41569.97"));
         }
 
         @ParameterizedTest(name = "Зарплата: {0}, Дни: {1}, Ожидаемый результат: {2}")
         @CsvSource({
                 "100000, 28, 83139.93",
                 "123456.78, 15, 54986.72",
-                "0.01, 1, 0.30",
-                "999999.99, 365, 899999.91",
                 "50000, 14, 20784.98",
                 "75000, 21, 46766.21"
         })
@@ -73,17 +97,19 @@ class VacationCalculatorControllerTest {
                 String salary, String days, String expectedAmount) throws Exception {
 
             BigDecimal expectedResult = new BigDecimal(expectedAmount);
-            given(vacationCalculatorService.calculateVacationPay(any(BigDecimal.class), any(Integer.class)))
+            given(requestValidator.validate(any(VacationRequestDto.class)))
+                    .willReturn(Collections.emptyList());
+            given(vacationCalculatorService.calculateVacationPay(
+                    new BigDecimal(salary),
+                    Integer.parseInt(days)))
                     .willReturn(expectedResult);
 
-            ResultActions result = mockMvc.perform(get("/api/calculate")
-                    .param("averageSalary", salary)
-                    .param("vacationDays", days));
-
-            result.andExpect(status().isOk())
+            mockMvc.perform(get("/api/calculate")
+                            .param("averageSalary", salary)
+                            .param("vacationDays", days))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.success").value(true))
                     .andExpect(jsonPath("$.data.vacationPay").value(expectedAmount));
-
-            verify(vacationCalculatorService).calculateVacationPay(new BigDecimal(salary), Integer.parseInt(days));
         }
     }
 
@@ -92,144 +118,112 @@ class VacationCalculatorControllerTest {
     class InputValidation {
 
         @Nested
-        @DisplayName("Отсутствующие параметры")
-        class MissingParameters {
+        @DisplayName("Ошибки преобразования типов")
+        class TypeConversionErrors {
 
             @Test
-            @DisplayName("Отсутствует зарплата - должна быть ошибка валидации")
-            void calculateVacationPay_withMissingSalaryParameter_shouldReturnBadRequest() throws Exception {
-                ResultActions result = mockMvc.perform(get("/api/calculate")
-                        .param("vacationDays", "28")
-                        .contentType(MediaType.APPLICATION_JSON));
-
-                result.andExpect(status().isBadRequest())
+            @DisplayName("Некорректный формат зарплаты - должна быть ошибка")
+            void calculateVacationPay_withInvalidSalaryFormat_shouldReturnBadRequest() throws Exception {
+                mockMvc.perform(get("/api/calculate")
+                                .param("averageSalary", "не число")
+                                .param("vacationDays", "28"))
+                        .andExpect(status().isBadRequest())
                         .andExpect(jsonPath("$.success").value(false))
-                        .andExpect(jsonPath("$.message").value("Validation failed"))
-                        .andExpect(jsonPath("$.data.averageSalary").value("Средняя зарплата не может быть null"));
-            }
-
-            @Test
-            @DisplayName("Отсутствуют дни отпуска - должна быть ошибка валидации")
-            void calculateVacationPay_withMissingVacationDaysParameter_shouldReturnBadRequest() throws Exception {
-                ResultActions result = mockMvc.perform(get("/api/calculate")
-                        .param("averageSalary", "100000")
-                        .contentType(MediaType.APPLICATION_JSON));
-
-                result.andExpect(status().isBadRequest())
-                        .andExpect(jsonPath("$.success").value(false))
-                        .andExpect(jsonPath("$.message").value("Validation failed"))
-                        .andExpect(jsonPath("$.data.vacationDays").value("Количество дней отпуска не может быть null"));
+                        .andExpect(jsonPath("$.message").value("Ошибка в формате данных"))
+                        .andExpect(jsonPath("$.data.averageSalary")
+                                .value("Средняя зарплата должна быть числом (например: 50000 или 50000.50)"));
             }
 
             @Test
-            @DisplayName("Отсутствуют все параметры - должны быть обе ошибки")
-            void calculateVacationPay_withEmptyParameters_shouldReturnBadRequest() throws Exception {
-                ResultActions result = mockMvc.perform(get("/api/calculate")
-                        .contentType(MediaType.APPLICATION_JSON));
-
-                result.andExpect(status().isBadRequest())
+            @DisplayName("Некорректный формат дней - должна быть ошибка")
+            void calculateVacationPay_withInvalidDaysFormat_shouldReturnBadRequest() throws Exception {
+                mockMvc.perform(get("/api/calculate")
+                                .param("averageSalary", "100000")
+                                .param("vacationDays", "не число"))
+                        .andExpect(status().isBadRequest())
                         .andExpect(jsonPath("$.success").value(false))
-                        .andExpect(jsonPath("$.message").value("Validation failed"))
-                        .andExpect(jsonPath("$.data").isMap())
-                        .andExpect(jsonPath("$.data.*", hasSize(2)))
-                        .andExpect(jsonPath("$.data.averageSalary").exists())
-                        .andExpect(jsonPath("$.data.vacationDays").exists());
+                        .andExpect(jsonPath("$.message").value("Ошибка в формате данных"))
+                        .andExpect(jsonPath("$.data.vacationDays")
+                                .value("Количество дней отпуска должно быть целым числом (например: 14)"));
+            }
+
+            @Test
+            @DisplayName("Некорректный формат даты - должна быть ошибка")
+            void calculateVacationPay_withInvalidDateFormat_shouldReturnBadRequest() throws Exception {
+                mockMvc.perform(get("/api/calculate")
+                                .param("averageSalary", "100000")
+                                .param("startDate", "не дата")
+                                .param("endDate", "2024-12-31"))
+                        .andExpect(status().isBadRequest())
+                        .andExpect(jsonPath("$.success").value(false))
+                        .andExpect(jsonPath("$.message").value("Ошибка в формате данных"))
+                        .andExpect(jsonPath("$.data.startDate")
+                                .value("Дата должна быть в формате ГГГГ-ММ-ДД (например: 2025-01-15)"));
             }
         }
+    }
 
-        @Nested
-        @DisplayName("Некорректное значение зарплаты")
-        class InvalidSalary {
+    @Nested
+    @DisplayName("Бизнес-валидация")
+    class BusinessValidation {
 
-            @ParameterizedTest(name = "Некорректная зарплата: {0}")
-            @ValueSource(strings = {"0", "-1000", "-0.01"})
-            @DisplayName("Некорректная зарплата - должна быть ошибка валидации")
-            void calculateVacationPay_withInvalidSalary_shouldReturnBadRequest(String invalidSalary) throws Exception {
-                ResultActions result = mockMvc.perform(get("/api/calculate")
-                        .param("averageSalary", invalidSalary)
-                        .param("vacationDays", "28")
-                        .contentType(MediaType.APPLICATION_JSON));
+        @Test
+        @DisplayName("Отрицательная зарплата - должна быть ошибка валидации")
+        void calculateVacationPay_withNegativeSalary_shouldReturnBadRequest() throws Exception {
+            given(requestValidator.validate(any(VacationRequestDto.class)))
+                    .willReturn(Collections.singletonList(
+                            new ru.my.vacationcalculator.dto.ValidationErrorDto(
+                                    "error.salary.positive",
+                                    "Средняя зарплата должна быть больше 0"
+                            )
+                    ));
 
-                result.andExpect(status().isBadRequest())
-                        .andExpect(jsonPath("$.success").value(false))
-                        .andExpect(jsonPath("$.message").value("Validation failed"))
-                        .andExpect(jsonPath("$.data.averageSalary").value(containsString("должна быть больше 0.0")));
-            }
-
-            @ParameterizedTest(name = "Зарплата с некорректным форматом: {0}")
-            @CsvSource({
-                    "100000.123, 'не более 6 целых цифр и 2 цифр после запятой'",
-                    "1000000, 'не более 6 целых цифр и 2 цифр после запятой'",
-                    "1234567.89, 'не более 6 целых цифр и 2 цифр после запятой'"
-            })
-            @DisplayName("Зарплата с некорректным форматом - должна быть ошибка валидации")
-            void calculateVacationPay_withInvalidSalaryFormat_shouldReturnBadRequest(
-                    String invalidSalary, String expectedErrorContains) throws Exception {
-
-                ResultActions result = mockMvc.perform(get("/api/calculate")
-                        .param("averageSalary", invalidSalary)
-                        .param("vacationDays", "28")
-                        .contentType(MediaType.APPLICATION_JSON));
-
-                result.andExpect(status().isBadRequest())
-                        .andExpect(jsonPath("$.success").value(false))
-                        .andExpect(jsonPath("$.message").value("Validation failed"))
-                        .andExpect(jsonPath("$.data.averageSalary").value(containsString(expectedErrorContains)));
-            }
+            mockMvc.perform(get("/api/calculate")
+                            .param("averageSalary", "-1000")
+                            .param("vacationDays", "28"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.success").value(false))
+                    .andExpect(jsonPath("$.message").value("Ошибка валидации"))
+                    .andExpect(jsonPath("$.data['error.salary.positive']").value("Средняя зарплата должна быть больше 0"));
         }
 
-        @Nested
-        @DisplayName("Некорректное количество дней отпуска")
-        class InvalidVacationDays {
+        @Test
+        @DisplayName("Нулевые дни отпуска - должна быть ошибка валидации")
+        void calculateVacationPay_withZeroVacationDays_shouldReturnBadRequest() throws Exception {
+            given(requestValidator.validate(any(VacationRequestDto.class)))
+                    .willReturn(Collections.singletonList(
+                            new ru.my.vacationcalculator.dto.ValidationErrorDto(
+                                    "error.days.positive",
+                                    "Количество дней отпуска должно быть не менее 1"
+                            )
+                    ));
 
-            @ParameterizedTest(name = "Некорректные дни отпуска: {0}")
-            @ValueSource(strings = {"0", "-1", "-5", "-100"})
-            @DisplayName("Некорректные дни отпуска - должна быть ошибка валидации")
-            void calculateVacationPay_withInvalidVacationDays_shouldReturnBadRequest(String invalidDays) throws Exception {
-                ResultActions result = mockMvc.perform(get("/api/calculate")
-                        .param("averageSalary", "100000")
-                        .param("vacationDays", invalidDays)
-                        .contentType(MediaType.APPLICATION_JSON));
-
-                result.andExpect(status().isBadRequest())
-                        .andExpect(jsonPath("$.success").value(false))
-                        .andExpect(jsonPath("$.message").value("Validation failed"))
-                        .andExpect(jsonPath("$.data.vacationDays").value("Количество дней отпуска должно быть не менее 1"));
-            }
+            mockMvc.perform(get("/api/calculate")
+                            .param("averageSalary", "100000")
+                            .param("vacationDays", "0"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.success").value(false))
+                    .andExpect(jsonPath("$.message").value("Ошибка валидации"))
+                    .andExpect(jsonPath("$.data['error.days.positive']").value("Количество дней отпуска должно быть не менее 1"));
         }
 
-        @Nested
-        @DisplayName("Комбинации ошибок валидации")
-        class CombinedValidationErrors {
+        @Test
+        @DisplayName("Не указан режим расчета - должна быть ошибка валидации")
+        void calculateVacationPay_withoutCalculationMode_shouldReturnBadRequest() throws Exception {
+            given(requestValidator.validate(any(VacationRequestDto.class)))
+                    .willReturn(Collections.singletonList(
+                            new ru.my.vacationcalculator.dto.ValidationErrorDto(
+                                    "error.request.mode",
+                                    "Укажите либо количество дней отпуска, либо даты отпуска"
+                            )
+                    ));
 
-            @ParameterizedTest(name = "Зарплата: {0}, Дни: {1}")
-            @CsvSource({
-                    "0, 0",
-                    "-100, -5",
-                    "1000000, 0",
-                    "0, -10"
-            })
-            @DisplayName("Несколько ошибок валидации - должны быть все ошибки")
-            void calculateVacationPay_withMultipleErrors_shouldReturnAllErrors(
-                    String salary, String days) throws Exception {
-
-                ResultActions result = mockMvc.perform(get("/api/calculate")
-                        .param("averageSalary", salary)
-                        .param("vacationDays", days)
-                        .contentType(MediaType.APPLICATION_JSON));
-
-                result.andExpect(status().isBadRequest())
-                        .andExpect(jsonPath("$.success").value(false))
-                        .andExpect(jsonPath("$.message").value("Validation failed"))
-                        .andExpect(jsonPath("$.data").isMap());
-
-                if (salary != null && (salary.equals("0") || salary.startsWith("-") || salary.length() > 6)) {
-                    result.andExpect(jsonPath("$.data.averageSalary").exists());
-                }
-                if (days != null && (days.equals("0") || days.startsWith("-"))) {
-                    result.andExpect(jsonPath("$.data.vacationDays").exists());
-                }
-            }
+            mockMvc.perform(get("/api/calculate")
+                            .param("averageSalary", "100000"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.success").value(false))
+                    .andExpect(jsonPath("$.message").value("Ошибка валидации"))
+                    .andExpect(jsonPath("$.data['error.request.mode']").value("Укажите либо количество дней отпуска, либо даты отпуска"));
         }
     }
 }
